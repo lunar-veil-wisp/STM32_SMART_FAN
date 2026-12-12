@@ -3,12 +3,29 @@
 [![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6-03234B?style=flat-square&logo=stmicroelectronics)](https://www.st.com/en/microcontrollers-microprocessors/stm32f103c8.html)
 [![Framework](https://img.shields.io/badge/Library-STM32%20HAL-007ACC?style=flat-square)](https://www.st.com/)
 [![Toolchain](https://img.shields.io/badge/IDE-Keil%20MDK--ARM%20AC5-2E8B57?style=flat-square)](https://www.keil.com/)
-[![Version](https://img.shields.io/badge/Release-V2.0%20Hardware%20Verified-success?style=flat-square)](#迭代路线图-roadmap)
+[![Version](https://img.shields.io/badge/Release-V2.0%20Hardware%20Verified-success?style=flat-square)](https://github.com/lunar-veil-wisp/STM32_SMART_FAN/releases/tag/v2.0)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-基于 **STM32F103C8T6 + HAL 库** 实现的闭环智能温控风扇系统。系统集成热敏电阻温度采集、旋转编码器人机交互、TB6612 PWM 无级调速、0.96 寸硬件 I2C OLED 实时显示以及 RGB / 有源蜂鸣器三级声光状态反馈。
+基于 **STM32F103C8T6 + HAL 库** 开发的闭环智能温控风扇系统。系统集成热敏电阻温度采集、旋转编码器人机交互、TB6612 PWM 无级调速、0.96 寸硬件 I2C OLED 实时显示以及 RGB / 有源蜂鸣器三级声光状态反馈。
 
-> 本项目重点实践了真实硬件环境下的**抗干扰与信号调理**——包括针对直流有刷电机电刷火花 EMI 的隔离排查与软硬协同滤波，以及针对 1 kHz PWM 拍频导致 ADC 抖动的二级复合滤波设计。
+> 本项目的核心工程实践聚焦于**真实硬件环境下的抗干扰与信号调理**：通过控制变量隔离法定位并治理 130 有刷电机电刷火花 EMI，并针对 1 kHz PWM 拍频引起的 ADC 读数抖动设计了 **16 次均值 + 7/8 一阶惯性低通二级复合滤波**。
+
+---
+
+## 实物演示 (Hardware Demo)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/demo_running.jpg" alt="Smart Fan V2.0 Running Demo" width="100%"/><br/>
+      <sub><b>上电实测特写</b>：OLED V2 实时显示 <code>MODE: AUTO / SPD: 0 / TEMP: 49 LIM: 50</code>，RGB 绿灯点亮（低温待机态）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/demo_hardware.jpg" alt="Smart Fan V2.0 Full Hardware Topology" width="100%"/><br/>
+      <sub><b>整机硬件拓扑</b>：STM32F103C8T6、ST-LINK V2、OLED、旋转编码器、TB6612 + 130 电机、热敏电阻与声光报警模块</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -17,7 +34,7 @@
 - [核心功能特性 (V2.0)](#核心功能特性-v20)
 - [系统架构与控制状态机](#系统架构与控制状态机)
 - [硬件引脚分配与电路设计](#硬件引脚分配与电路设计)
-- [工程排错与优化亮点 (Debugging Log)](#工程排错与优化亮点-debugging-log)
+- [核心源码亮点与工程排错 (Code & Debugging Highlights)](#核心源码亮点与工程排错-code--debugging-highlights)
 - [快速构建与烧录](#快速构建与烧录)
 - [迭代路线图 (Roadmap)](#迭代路线图-roadmap)
 
@@ -30,7 +47,7 @@
   - `AUTO` 模式：顺/逆时针调节起转温度阈值 `LIM`（步长 `1`，`0~100` 限幅防下溢）；
   - `MANUAL` 模式：顺/逆时针调节目标风速 `SPD`（步长 `5`，`0~100` 限幅防下溢）。
 - **死区补偿自动温控调速**：在 `AUTO` 模式下，温度低于阈值停转（TB6612 自由滑停）；达到阈值后以基础起转占空比 `30%` 跨越 130 电机启动死区，并按温差线性加速（`30 + (TEMP - LIM) × 5`，封顶 `100%`）。
-- **复合抗干扰与信号滤波**：
+- **二级抗干扰与信号滤波**：
   - 编码器外部中断 (`EXTI3`)：`15 ms` 时间戳门卫 + `0.2 ms` 延时二次采样，彻底滤除电机电刷微秒级毛刺；
   - 温度采集 (`ADC1_IN0`)：单周期 `16` 次均值滤波 + 跨周期一阶惯性低通滤波（`7/8` 旧值阻尼 + `1/8` 新值，带冷启动初始化）。
 - **声光三级安全联动**：
@@ -118,35 +135,119 @@ flowchart TD
 
 ---
 
-## 工程排错与优化亮点 (Debugging Log)
+## 核心源码亮点与工程排错 (Code & Debugging Highlights)
 
-### 1. 130 直流电机电刷 EMI 导致编码器误触发狂飙
-- **异常现象**：电机一旦起转，即使完全不碰旋转编码器，风速值每隔 `~15 ms` 自动加一档，迅速直冲 `100%`。
-- **排查定位（控制变量隔离法）**：怀疑电机启动反电动势或电刷换向火花通过电源/空间耦合至 `PA3` 中断脚。拔除电机两根动力线后仅保留 TB6612 空载 PWM 输出，误触发瞬间消失——**实锤为有刷电机电刷 EMI 微秒级负向毛刺触发了 `EXTI3` 下降沿中断**。
-- **软硬协同解决方案**：
-  1. **物理隔离**：将电机供电线与编码器信号线在面包板上物理分开，动力电源 `5V` 与逻辑 `3.3V` 分路供电并单点共地；
-  2. **软件二级滤毛刺**（[Core/Src/main.c](Core/Src/main.c) `HAL_GPIO_EXTI_Callback`）：
-     - 第一道门卫：`HAL_GetTick()` 判断距上次有效脉冲 `< 15 ms` 直接丢弃（中断内严禁调用 `HAL_Delay`）；
-     - 第二道确认：插入 `for (volatile uint16_t i = 0; i < 2000; i++);` 约 `0.2 ms` 短延时后二次回读 `PA3`，若引脚已弹回高电平，则判定为微秒级电刷假毛刺直接 `return`。
-- **工程权衡**：实测彻底消除误触发，极快连拧时偶发漏计 1 格属于纯软件延时滤波的合理权衡。
+> 以下核心片段均摘自完整源码 [`Core/Src/main.c`](Core/Src/main.c)，点击小节标题中的链接即可直达对应源码行号。
 
-### 2. 1 kHz PWM 拍频引起 ADC 温度读数抖动与风速快闪
-- **异常现象**：电机运转在 `TEMP ≈ 60` 附近时，`TEMP` 在 `57~62` 之间高频来回跳变，经调速斜率 `×5` 放大后，`SPD` 在 `70~90` 之间剧烈快闪。
-- **根因分析**：
-  - 最初引入 **16 次连续均值滤波**（`Read_Temp_ADC`），但实测抖动仍未彻底平息；
-  - 计算采样耗时：`ADC` 时钟 `12 MHz`，单次转换仅微秒级，16 次连续采样总耗时仅约 **`0.1 ms`**，远小于电机 **`1 kHz` PWM 的 `1 ms` 周期**。因此 16 次采样全部落在 PWM 导通（电源压降）或关断（电压回弹）的同一相位内，与 `100 ms` 主循环形成**拍频混叠**。
-- **二级复合滤波方案**：
-  - 在内层 16 次均值滤波（`uint32_t` 累加防溢出、`16` 为 $2^4$ 利于移位优化）的基础上，外层叠加 **跨周期一阶惯性低通滤波（EMA）**：
-    ```c
+### 1. 攻克 1 kHz PWM 拍频：ADC 16 次均值 + 7/8 一阶惯性低通二级滤波
+- **真实问题**：电机运转在 `TEMP ≈ 60` 附近时，`TEMP` 在 `57~62` 间高频跳动，经温控斜率 `×5` 放大后导致 `SPD` 在 `70~90` 之间剧烈快闪。
+- **根因定位**：先引入 `16` 次连续均值滤波后发现抖动仍未彻底消除——因为 ADC 时钟为 `12 MHz`，连续 16 次采样仅耗时约 **`0.1 ms`**，远小于电机 **`1 kHz` PWM 的 `1 ms` 周期**。整批采样容易全部落入 PWM 导通（电源微压降）或关断（电压回弹）的同一相位，与 `100 ms` 主循环形成**拍频混叠**。
+- **解决方案**：在单次 16 点均值（压高频白噪声、`uint32_t` 防溢出、$2^4$ 移位优化）外层，叠加**跨周期一阶惯性低通滤波（`7/8` 旧值阻尼 + `1/8` 新值）**并加入冷启动初始化防上电爬坡：
+
+> 源码直达：[`Read_Temp_ADC()` (`main.c#L178-L189`)](Core/Src/main.c#L178-L189) · [一阶低通平滑 (`main.c#L287-L298`)](Core/Src/main.c#L287-L298)
+
+```c
+// 第一级：16 次连续均值滤波（uint32_t 防溢出，16 = 2^4 利于编译器移位优化）
+uint16_t Read_Temp_ADC(void)
+{
+    uint32_t sum = 0;
+    for (uint8_t i = 0; i < 16; i++)
+    {
+        HAL_ADC_Start(&hadc1);
+        HAL_ADC_PollForConversion(&hadc1, 50);
+        sum += HAL_ADC_GetValue(&hadc1);
+        HAL_ADC_Stop(&hadc1);
+    }
+    return (uint16_t)(sum / 16);
+}
+
+// 第二级：跨周期一阶惯性低通滤波（7/8 旧值阻尼，时间常数 ~0.8s，彻底消除 1kHz PWM 拍频）
+static uint32_t smooth_adc = 0;
+uint16_t raw_adc = Read_Temp_ADC();
+if (smooth_adc == 0)
+{
+    smooth_adc = raw_adc; // 冷启动初始化：首帧直接锁定室温，避免从 0 缓慢爬坡
+}
+else
+{
     smooth_adc = (smooth_adc * 7 + raw_adc) / 8;
-    ```
-  - 配合 `if (smooth_adc == 0) smooth_adc = raw_adc;` **冷启动初始化**，避免上电时温度示数从 `0` 缓慢爬坡。
-- **效果**：跨约 `0.8 s` 时间常数平滑掉 PWM 拍频与电刷电源纹波，温度与风速示数稳定，且手捏升温响应灵敏。
+}
+adc_val = (uint16_t)smooth_adc;
+temp_index = (uint8_t)((4095 - adc_val) * 100 / 4095);
+```
 
-### 3. 其他嵌入式底层细节实践
-- **EXTI 中断线避让**：STM32 同尾号引脚共享 EXTI 线（`PA1` 与 `PB1` 共用 `EXTI1`），因此将编码器中断脚定于 `PA3 (EXTI3)`、`B` 脚定于 `PA1`，规避中断冲突。
-- **中断安全与无符号防下溢**：所有跨中断共享状态变量（`work_mode`、`fan_speed`、`temp_limit`、`manual_speed`）均显式标注 `volatile`；`uint8_t` 递减前严格执行下界判断，杜绝无符号下溢回绕至 `255`。
-- **驱动层硬件抽象**：封装 `RGB_set(R, G, B)` 与 `buzzer_Set(on)`，将共阳极 LED / PNP 蜂鸣器的“低电平有效”逻辑屏蔽在底层，同时在 CubeMX 中将 4 个输出脚默认电平设为 `High`，避免上电瞬间误亮误鸣。
+---
+
+### 2. 130 有刷电机电刷 EMI 隔离排查与 `EXTI3` 二级抗毛刺滤波
+- **真实问题**：电机起转后，即使不碰旋钮，风速仍每隔 `~15 ms` 误触发自增并直冲 `100%`。
+- **排查手段（控制变量隔离法）**：拔除电机两根动力线仅保留 TB6612 空载输出，误触发立即消失——**实锤为有刷电机电刷换向火花产生的微秒级负向毛刺触发了 `PA3` 下降沿中断**。
+- **软硬协同治理**：强弱电线物理分离、独立 `5V` 动力供电共地；软件在 `HAL_GPIO_EXTI_Callback` 中实施 **`15 ms` 时间戳门卫 + `0.2 ms` `volatile` 空循环后二次电平确认**（中断内严禁 `HAL_Delay`），并同时完成编码器**一钮两用**与无符号防下溢保护：
+
+> 源码直达：[`HAL_GPIO_EXTI_Callback()` (`main.c#L615-L657`)](Core/Src/main.c#L615-L657)
+
+```c
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    if (GPIO_Pin == GPIO_PIN_3)
+    {
+        static uint32_t last_tick = 0;
+        uint32_t now = HAL_GetTick();
+        if (now - last_tick < 15) return;                     // 第一道门卫：15ms 机械消抖
+
+        for (volatile uint16_t i = 0; i < 2000; i++);         // ~0.2ms 短延时（volatile 防优化）
+        if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_3) != GPIO_PIN_RESET)
+            return;                                           // 第二道门卫：滤除电机微秒级 EMI 毛刺
+        last_tick = now;
+
+        if (work_mode == 1) {                                 // MANUAL 模式：调节 manual_speed (±5)
+            if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_1) == GPIO_PIN_SET)
+                manual_speed = (manual_speed <= 95) ? (manual_speed + 5) : 100;
+            else
+                manual_speed = (manual_speed >= 5) ? (manual_speed - 5) : 0; // 防无符号下溢
+        } else {                                              // AUTO 模式：调节 temp_limit (±1)
+            if (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_1) == GPIO_PIN_SET)
+                temp_limit = (temp_limit <= 99) ? (temp_limit + 1) : 100;
+            else
+                temp_limit = (temp_limit >= 1) ? (temp_limit - 1) : 0;
+        }
+    }
+}
+```
+*(注：跨中断共享的 `work_mode`、`fan_speed`、`temp_limit`、`manual_speed` 均已声明为 `volatile`；`PA3` 避开了 `PB1` 占用的 `EXTI1` 中断线。)*
+
+---
+
+### 3. 130 电机死区补偿调速、底层极性抽象与超温最高优先级仲裁
+- **死区补偿**：130 直流电机在占空比 `< 20%` 时静摩擦过大易堵转嗡鸣，跨过 `temp_limit` 后以 `30%` 起步并按温差 `×5` 线性加速，用 `uint16_t calc_speed` 防止乘法溢出再封顶至 `100%`。
+- **底层硬件抽象与安全优先**：在 [`RGB_set()`](Core/Src/main.c#L202-L218) / [`buzzer_Set()`](Core/Src/main.c#L219-L225) 中统一封装共阳极与 PNP 低电平有效逻辑，主循环直接以语义化开关控制，并保证高温报警 `alarm_flag == 1` 享有最高抢占优先级：
+
+> 源码直达：[温控决策与声光安全仲裁 (`main.c#L300-L349`)](Core/Src/main.c#L300-L349)
+
+```c
+if (work_mode == 1)
+{
+    fan_speed = manual_speed; // 手动风速独立记忆，切模式不丢失
+}
+else
+{
+    if (temp_index < temp_limit)
+    {
+        fan_speed = 0;        // 低温自由滑停 (TB6612 AIN1=0, AIN2=0)
+    }
+    else
+    {
+        uint16_t calc_speed = (uint16_t)(temp_index - temp_limit) * 5 + 30;
+        fan_speed = (calc_speed > 100) ? 100 : (uint8_t)calc_speed;
+    }
+}
+Motor_SetSpeed(fan_speed);
+
+// 超温报警拥有最高优先级（即使手动停转仍强制红灯 + 蜂鸣器报警）
+alarm_flag = (temp_index >= temp_alarm) ? 1 : 0;
+if (alarm_flag == 1)       { RGB_set(1, 0, 0); buzzer_Set(1); } // 🔴 过热报警
+else if (fan_speed == 0)   { RGB_set(0, 1, 0); buzzer_Set(0); } // 🟢 低温待机
+else                       { RGB_set(0, 0, 1); buzzer_Set(0); } // 🔵 正常运转
+```
 
 ---
 
@@ -165,7 +266,7 @@ flowchart TD
 - [x] **V1.0 基础框架**：HSE 72 MHz 时钟树、硬件 I2C1 OLED 驱动、ADC1 温度采集、模式按键、TIM2 PWM 电机调速。
 - [x] **V2.0 闭环温控与声光反馈**（当前版本）：
   - [x] 旋转编码器 `EXTI3` 一钮两用 + 电机 EMI 软硬协同滤波；
-  - [x] 16 次均值 + 一阶低通二级温度滤波 + 电机死区补偿自动调速；
+  - [x] 16 次均值 + `7/8` 一阶低通二级温度滤波 + 电机死区补偿自动调速；
   - [x] 共阳极 RGB 三态指示 + 有源蜂鸣器最高优先级超温报警；
   - [x] OLED V2 同屏显示模式/风速/温度/阈值。
 - [ ] **V3.0 工程化重构与进阶外设**（规划中）：
