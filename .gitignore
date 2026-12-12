@@ -1,0 +1,49 @@
+# ==========================================
+# Keil MDK-ARM Build & IDE Artifacts
+# ==========================================
+MDK-ARM/project1/
+MDK-ARM/DebugConfig/
+MDK-ARM/RTE/
+MDK-ARM/*.uvguix.*
+MDK-ARM/*.lst
+MDK-ARM/*.bak
+MDK-ARM/*.scvd
+MDK-ARM/*.dbgconf
+MDK-ARM/*.dep
+MDK-ARM/*.build_log.htm
+MDK-ARM/JLinkLog.txt
+MDK-ARM/EventRecorderStub.scvd
+
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.bin
+*.elf
+*.map
+*.htm
+*.lnp
+*.dep
+*.iex
+*.tra
+*.plg
+*.__i
+*._ia
+
+# ==========================================
+# STM32CubeMX Regenerable Vendor Drivers
+# (Open project1.ioc in CubeMX -> Generate Code to restore)
+# ==========================================
+Drivers/
+.mxproject
+
+# ==========================================
+# Local Notes & Unrelated Workspace Files
+# ==========================================
+PROGRESS.md
+GEMINI.md
+tank_alliance_ai.js
+.vscode/
+.DS_Store
+Thumbs.db
