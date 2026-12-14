@@ -14,6 +14,21 @@
 
 ## 实物演示 (Hardware Demo)
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Smart Fan V2.0 Live Closed-Loop Demo" width="90%"/><br/>
+  <sub><b>动态闭环实测演示 (1.6× 加速预览)</b>：<code>🟢 绿灯待机调阈值 (LIM: 50→52)</code> → <code>🔵 蓝灯自动起转 (SPD: 30)</code> → <code>🌡️ 手捏升温实时线性加速 (TEMP: 49→54 · SPD: 30→55)</code></sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/lunar-veil-wisp/STM32_SMART_FAN/releases/download/v2.0/smart_fan_v2_demo.mp4">
+    <img src="https://img.shields.io/badge/%E2%96%B6%20720P%20%E5%B8%A6%E5%A3%B0%E5%AE%8C%E6%95%B4%E8%A7%86%E9%A2%91-40s%20%C2%B7%207.2MB%20MP4-E53935?style=for-the-badge" alt="Download Full 720P H.264 Demo Video"/>
+  </a>
+  &nbsp;
+  <a href="https://github.com/lunar-veil-wisp/STM32_SMART_FAN/releases/tag/v2.0">
+    <img src="https://img.shields.io/badge/GitHub%20Release-V2.0%20%E9%87%8C%E7%A8%8B%E7%A2%91-0366D6?style=for-the-badge&logo=github&logoColor=white" alt="V2.0 Release"/>
+  </a>
+</p>
+
 <table>
   <tr>
     <td align="center" width="50%">
